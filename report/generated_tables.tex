@@ -1,0 +1,178 @@
+\newcommand{\RidgeRMSE}{2.3565}
+\newcommand{\RidgeMAE}{1.5570}
+\newcommand{\RidgeRp}{0.1142}
+\newcommand{\RidgePe}{0.3935}
+\newcommand{\RidgeRu}{$-$0.6613}
+\newcommand{\RidgeRMSEraw}{2.6817}
+\newcommand{\MorganMLPRMSE}{2.3893}
+\newcommand{\MorganMLPMAE}{1.5374}
+\newcommand{\MorganMLPRp}{0.0894}
+\newcommand{\MorganMLPPe}{0.3031}
+\newcommand{\MorganMLPRu}{$-$0.6384}
+\newcommand{\MorganMLPRMSEraw}{2.7058}
+\newcommand{\DrugDoseRidgeRMSE}{2.4930}
+\newcommand{\DrugDoseRidgeMAE}{1.6152}
+\newcommand{\DrugDoseRidgeRp}{0.0086}
+\newcommand{\DrugDoseRidgePe}{0.4588}
+\newcommand{\DrugDoseRidgeRu}{$-$1.1066}
+\newcommand{\DrugDoseRidgeRMSEraw}{2.7983}
+\newcommand{\GlobalMeanRMSE}{2.5049}
+\newcommand{\GlobalMeanMAE}{1.5440}
+\newcommand{\GlobalMeanRp}{$-$0.0009}
+\newcommand{\GlobalMeanPe}{$-$0.1171}
+\newcommand{\GlobalMeanRu}{$-$0.6514}
+\newcommand{\GlobalMeanRMSEraw}{2.8069}
+\newcommand{\MorganRidgeRMSE}{2.5180}
+\newcommand{\MorganRidgeMAE}{1.6285}
+\newcommand{\MorganRidgeRp}{$-$0.0113}
+\newcommand{\MorganRidgePe}{0.3961}
+\newcommand{\MorganRidgeRu}{$-$0.8332}
+\newcommand{\MorganRidgeRMSEraw}{2.8260}
+\newcommand{\RandomForestRMSE}{2.6333}
+\newcommand{\RandomForestMAE}{1.6133}
+\newcommand{\RandomForestRp}{$-$0.1062}
+\newcommand{\RandomForestPe}{0.4328}
+\newcommand{\RandomForestRu}{$-$1.1832}
+\newcommand{\RandomForestRMSEraw}{2.9132}
+\newcommand{\ExtraTreesRMSE}{2.6564}
+\newcommand{\ExtraTreesMAE}{1.6027}
+\newcommand{\ExtraTreesRp}{$-$0.1256}
+\newcommand{\ExtraTreesPe}{0.3663}
+\newcommand{\ExtraTreesRu}{$-$1.3377}
+\newcommand{\ExtraTreesRMSEraw}{2.9502}
+\newcommand{\SourceMeanRMSE}{2.9350}
+\newcommand{\SourceMeanMAE}{1.7605}
+\newcommand{\SourceMeanRp}{$-$0.3741}
+\newcommand{\SourceMeanPe}{0.4426}
+\newcommand{\SourceMeanRu}{$-$1.9853}
+\newcommand{\SourceMeanRMSEraw}{3.1843}
+\newcommand{\RidgePCone}{0.3415}
+\newcommand{\RidgePCtwo}{0.3572}
+\newcommand{\RidgePosPC}{2}
+\newcommand{\MLPPosPC}{3}
+\newcommand{\MLPPCone}{0.3091}
+\newcommand{\MLPPCtwo}{0.2675}
+\newcommand{\MLPPCeighteen}{0.0268}
+\newcommand{\BootMLPdiff}{+0.0328}
+\newcommand{\BootMLPlo}{$-$0.0245}
+\newcommand{\BootMLPhi}{0.0934}
+\newcommand{\BootDDRdiff}{+0.1366}
+\newcommand{\BootDDRlo}{0.0449}
+\newcommand{\BootDDRhi}{0.2595}
+\newcommand{\BootGMdiff}{+0.1484}
+\newcommand{\BootGMlo}{0.0225}
+\newcommand{\BootGMhi}{0.2968}
+\newcommand{\BestDrug}{SRT2104}
+\newcommand{\BestDrugRMSE}{1.2749}
+\newcommand{\WorstDrug}{Flavopiridol}
+\newcommand{\WorstDrugRMSE}{5.2391}
+\newcommand{\RidgeMedDrug}{2.1618}
+\newcommand{\RidgePNineDrug}{3.0564}
+\newcommand{\RidgeMaxDrug}{5.2391}
+\newcommand{\MLPMedDrug}{2.1138}
+\newcommand{\MLPPNineDrug}{3.1458}
+\newcommand{\MLPMaxDrug}{6.0467}
+\newcommand{\RidgeAllRep}{2.3565}
+\newcommand{\RidgeTwoRep}{2.3291}
+\newcommand{\RefitMaxDiff}{0.0}
+\newcommand{\TableResults}{%
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+Model & Input & RMSE & MAE & Pooled $R^2$ & Pooled $r$ & Mean PC $R^2$ & RMSE, raw rows \\
+\midrule
+Ridge & drug + log dose & \textbf{2.3565} & 1.5570 & \textbf{0.1142} & 0.3935 & $-$0.6613 & 2.6817 \\
+Morgan MLP & fingerprint + log dose & 2.3893 & \textbf{1.5374} & 0.0894 & 0.3031 & \textbf{$-$0.6384} & 2.7058 \\
+Drug-Dose Ridge & drug-dose pair & 2.4930 & 1.6152 & 0.0086 & \textbf{0.4588} & $-$1.1066 & 2.7983 \\
+Global Mean & none & 2.5049 & 1.5440 & $-$0.0009 & $-$0.1171 & $-$0.6514 & 2.8069 \\
+Morgan Ridge & fingerprint + log dose & 2.5180 & 1.6285 & $-$0.0113 & 0.3961 & $-$0.8332 & 2.8260 \\
+Random Forest & drug + log dose & 2.6333 & 1.6133 & $-$0.1062 & 0.4328 & $-$1.1832 & 2.9132 \\
+Extra Trees & drug + log dose & 2.6564 & 1.6027 & $-$0.1256 & 0.3663 & $-$1.3377 & 2.9502 \\
+Source Drug-Dose Mean & drug-dose pair & 2.9350 & 1.7605 & $-$0.3741 & 0.4426 & $-$1.9853 & 3.1843 \\
+\bottomrule
+\end{tabular}}
+\newcommand{\TableDose}{%
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Dose (nM) & Ridge & Morgan MLP & Drug-Dose Ridge & Global Mean \\
+\midrule
+10 (188) & 2.3564 & 2.1468 & 2.1664 & \textbf{2.1416} \\
+100 (188) & 2.2259 & \textbf{2.1800} & 2.3099 & 2.2247 \\
+1{,}000 (188) & \textbf{2.1912} & 2.3364 & 2.5059 & 2.4783 \\
+10{,}000 (187) & \textbf{2.6288} & 2.8332 & 2.9267 & 3.0720 \\
+\bottomrule
+\end{tabular}}
+\newcommand{\TableQuartile}{%
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Observed response strength & Ridge & Morgan MLP & Drug-Dose Ridge & Global Mean \\
+\midrule
+Q1 Low (188) & 1.5425 & 1.4542 & 1.5386 & \textbf{1.4177} \\
+Q2 (188) & 1.9093 & 1.8230 & 1.8484 & \textbf{1.7615} \\
+Q3 (187) & 2.3458 & 2.2180 & 2.4931 & \textbf{2.1579} \\
+Q4 High (188) & \textbf{3.2686} & 3.5317 & 3.5863 & 3.9140 \\
+\bottomrule
+\end{tabular}}
+\newcommand{\TableBoot}{%
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Comparison & Difference in RMSE & 95\% interval \\
+\midrule
+Morgan MLP $-$ Ridge & $+$0.0328 & [$-$0.0245, 0.0934] \\
+Drug-Dose Ridge $-$ Ridge & $+$0.1366 & [0.0449, 0.2595] \\
+Global Mean $-$ Ridge & $+$0.1484 & [0.0225, 0.2968] \\
+\bottomrule
+\end{tabular}}
+\newcommand{\TableReplicate}{%
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Model & RMSE, 751 conditions & RMSE, 746 two-replicate conditions & Difference \\
+\midrule
+Ridge & 2.3565 & 2.3291 & 0.0273 \\
+Morgan MLP & 2.3893 & 2.3511 & 0.0381 \\
+Drug-Dose Ridge & 2.4930 & 2.4576 & 0.0354 \\
+Global Mean & 2.5049 & 2.4652 & 0.0397 \\
+\bottomrule
+\end{tabular}}
+\newcommand{\TableRobust}{%
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Model & Median drug RMSE & 90th percentile & Maximum \\
+\midrule
+Ridge & 2.1618 & 3.0564 & 5.2391 \\
+Morgan MLP & 2.1138 & 3.1458 & 6.0467 \\
+Drug-Dose Ridge & 2.1346 & 3.3981 & 7.6774 \\
+Global Mean & 2.0484 & 3.3011 & 6.7059 \\
+\bottomrule
+\end{tabular}}
+\newcommand{\TableDrugs}{%
+\begin{tabular}{@{}lrlr@{}}
+\toprule
+Lowest error & RMSE & Highest error & RMSE \\
+\midrule
+SRT2104 & 1.2749 & Flavopiridol HCl & 5.2391 \\
+Tranylcypromine & 1.3863 & Luminespib & 4.6134 \\
+Mesna  & 1.3865 & Patupilone & 4.1788 \\
+Tazemetostat & 1.4779 & AT9283 & 4.1125 \\
+AICAR & 1.5102 & Trametinib & 3.7046 \\
+\bottomrule
+\end{tabular}}
+\newcommand{\TopCorrDrugs}{Quisinostat, Panobinostat, Dacinostat}
+\newcommand{\TopCorrOne}{0.90}
+\newcommand{\TruthStd}{2.50}
+\newcommand{\RidgeStd}{1.48}
+\newcommand{\DrugDoseRidgeStd}{2.27}
+\newcommand{\RandomForestStd}{2.44}
+\newcommand{\ExtraTreesStd}{2.19}
+\newcommand{\MorganRidgeStd}{2.02}
+\newcommand{\MorganMLPStd}{0.66}
+\newcommand{\SpearmanRho}{0.03}
+\newcommand{\MLPbetterN}{384}
+\newcommand{\YMgapTen}{$-$1.78}
+\newcommand{\YMgapHundred}{$-$1.97}
+\newcommand{\QuisGapTenK}{3.02}
+\newcommand{\CumVarTwo}{24.12}
+\newcommand{\CumVarFive}{33.55}
+\newcommand{\CumVarTen}{37.50}
+\newcommand{\CumVarTwenty}{41.37}
+\newcommand{\CumVarFifty}{48.51}
+\newcommand{\CumVarHundred}{56.88}

@@ -1,0 +1,522 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage[margin=2.35cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{placeins}
+\usepackage{array}
+\usepackage[labelfont=bf,font=small,labelsep=period]{caption}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc}
+\usepackage[hidelinks]{hyperref}
+
+\setlist{itemsep=2pt,topsep=3pt,parsep=0pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\renewcommand{\arraystretch}{1.12}
+\captionsetup{skip=4pt}
+
+\input{generated_tables.tex}
+
+\definecolor{srcblue}{RGB}{31,95,168}
+\definecolor{tgtorange}{RGB}{204,102,0}
+\definecolor{gray}{RGB}{90,90,90}
+
+\tikzset{
+  box/.style={draw=black!70, rounded corners=1.5pt, align=center, font=\footnotesize, inner sep=3.5pt, minimum height=9mm, text width=3.15cm},
+  src/.style={box, draw=srcblue, fill=srcblue!7},
+  tgt/.style={box, draw=tgtorange, fill=tgtorange!9},
+  neutral/.style={box, fill=black!4},
+  arr/.style={-{Stealth[length=2mm]}, thick, black!70},
+  lbl/.style={font=\scriptsize\itshape, text=gray, align=center}
+}
+
+\title{\vspace{-1.2cm}\textbf{Drug Response Prediction Under Unseen Cell-Type Shift\\ Using Single-Cell Gene Expression}\\[4pt]
+\large Final Technical Report}
+\author{Group F26-14 \quad AI2002 Artificial Intelligence \quad BDS-5A\\
+FAST-NUCES Lahore \quad Track A: Research \& Development\\[3pt]
+Hannan Khan (Group Lead, 24L-2550) \quad Sadeem Arshad (24L-2502)\\
+Saaif Suleman (24L-2606)\\[3pt]
+Instructor: Dr.\ Hajra Waheed \quad Teaching Assistant: Saad bin Ather}
+\date{November 2026}
+
+\usepackage{float}
+\begin{document}
+\maketitle
+\vspace{-0.8cm}
+
+\begin{abstract}
+\noindent Drug responses differ between cell types, so a model that predicts well on cell types it has seen may fail on a new one. We test this on the sci-Plex3 screen (GEO GSM4150378): 188 compounds at four doses in three cancer cell lines. Models learn from A549 and MCF7 and are evaluated on K562, which is excluded from every learned step: gene filtering, PCA, hyperparameter selection and model fitting. A response is the matched-vehicle-adjusted log expression of 2,000 source-selected genes, compressed to 20 principal components (\CumVarTwenty\% of source variance). Eight predictors are compared on 751 replicate-averaged K562 conditions: two reference baselines, four treatment-only regressors, and two models that use a Morgan chemical fingerprint. Ridge regression has the lowest RMSE (\RidgeRMSE) and the highest pooled $R^2$ (\RidgeRp), but its skill sits in the first two components; the mean $R^2$ over all 20 components is \RidgeRu. A paired drug-cluster bootstrap cannot separate Ridge from the fingerprint neural network (RMSE difference \BootMLPdiff, 95\% interval [\BootMLPlo, \BootMLPhi]). Transfer to K562 is therefore partial and uneven. It is limited by the absence of any cell-context input and by low K562 replicate agreement ($r=0.079$). All conclusions concern one held-out cell line and are not clinical.
+\end{abstract}
+
+\section{Introduction}
+
+Different kinds of cells can react differently to the same drug. A model trained on some cell types may look accurate on cells like those it has seen, yet it may only have learned patterns that belong to those cells. The question here is whether drug-induced gene-expression changes learned from two cancer cell lines carry over to a third.
+
+\textbf{Research question.} Can drug-induced transcriptional response patterns learned from A549 (lung) and MCF7 (breast) generalize to K562 (leukemia), a cell line that was absent from model training?
+
+This is a domain-generalization problem in which the cell line is the domain. A549 and MCF7 are the source domains and K562 is the unseen target domain \cite{bendavid2010}. The scope was narrowed after teaching-assistant feedback. The first proposal mixed unseen cell types, unseen drugs, molecular shift, uncertainty estimation and virtual-cell modelling. The final project studies one shift only. The treatment space is the same in all three cell lines (188 compounds at four doses), so the test isolates unseen \emph{cell type} and not unseen \emph{drug}.
+
+\textbf{What this report contains.} The report covers the whole project: the data and its cleaning, the leakage-controlled representation, eight compared predictors, the evaluation and error analysis on K562, the challenges met, and step-by-step instructions to reproduce every number. Section~\ref{sec:reproduce} and the README in the submission folder describe how to run the code.
+
+\textbf{Out of scope.} Unseen-drug prediction, uncertainty estimation, virtual-cell modelling, causal mechanism inference, multi-omics, large foundation models, and any clinical or patient-level claim. This is a study of transcription in cell lines; it does not recommend treatments.
+
+\section{Data and Experimental Design}
+
+\subsection{The sci-Plex3 screen}
+The data come from the public sci-Plex3 experiment \cite{srivatsan2020}, GEO accession GSM4150378 \cite{geo}. Each cell was treated with a drug at a dose, or with a vehicle control (DMSO), and the activity of thousands of genes was measured in that single cell. The raw annotation lists 799,317 cells and 110,983 gene features. Most counts are zero, so the matrix (about 2.9~GB compressed, about one billion non-zero entries) is stored in a sparse format.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Item & Value used in this project \\
+\midrule
+Cell lines & A549 (lung), MCF7 (breast), K562 (leukemia) \\
+Compounds & 188 drugs, plus vehicle (DMSO) controls \\
+Doses & 10, 100, 1,000 and 10,000 nM \\
+Replicates & rep1 and rep2 \\
+Treatment time & 24 hours, the only time point common to all three lines \\
+Drug--dose combinations & 752 (188 $\times$ 4), present in every cell line \\
+\bottomrule
+\end{tabular}
+\caption{Experimental design.}
+\end{table}
+
+\subsection{Harmonization}
+An audit of the metadata found 36,522 cells without a biological treatment annotation and 82,110 A549 cells measured at 72 hours, a time point that MCF7 and K562 do not have. Keeping the 72-hour cells would mix a time difference with a cell-type difference, so the experiment uses the 24-hour, annotated cells only.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lr@{}}
+\toprule
+Stage & Count \\
+\midrule
+Cells in the raw metadata & 799,317 \\
+Annotated 24-hour cells & 680,685 \\
+After removing conditions with fewer than 20 cells & 680,324 \\
+Conditions before / after that filter & 4,518 / 4,487 \\
+Treated conditions after vehicle matching & 4,481 \\
+\quad of which source (A549 1,493 + MCF7 1,491) & 2,984 \\
+\quad of which K562 (target) & 1,497 \\
+\bottomrule
+\end{tabular}
+\caption{From raw cells to modelling rows. A condition is one (cell line, drug, dose, replicate) group. All six vehicle controls (three cell lines $\times$ two replicates) were kept.}
+\end{table}
+
+\subsection{Source and target roles}
+A549 and MCF7 are the only data allowed to influence anything that is learned: gene selection, PCA, model choice and model fitting. K562 is only projected into the fixed representation and then scored. The K562 rows reduce to 751 distinct drug--dose conditions (746 with two replicates and 5 with one); each of them also appears in the source data. A random split over all cells was rejected as the main experiment, because it would place K562 in training and hide the shift that the project sets out to measure.
+
+\section{Methodology}
+
+\subsection{Overall architecture}
+Figure~\ref{fig:pipeline} shows the full workflow. Blue stages use A549 and MCF7 only; orange stages involve K562, and only after every choice has been frozen.
+
+\begin{figure}[h]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[node distance=7mm and 9mm]
+\node[neutral] (raw) {Raw GEO screen\\799,317 cells\\110,983 genes};
+\node[neutral, right=of raw] (h24) {24-hour annotated cells\\680,685 cells};
+\node[neutral, right=of h24] (pb) {Pseudobulk by cell line, drug, dose, replicate\\4,487 conditions};
+\node[neutral, right=of pb] (delta) {$\log(1{+}\mathrm{CPM})$ minus matched vehicle\\4,481 response vectors};
+\node[src, below=11mm of raw] (genes) {Gene selection (source cells only)\\12,947 $\rightarrow$ 3,033 $\rightarrow$ 2,000};
+\node[src, right=of genes] (pca) {PCA, 20 components\\fitted on A549 + MCF7};
+\node[src, right=of pca] (srcrows) {Source rows: 2,984\\A549 1,493, MCF7 1,491};
+\node[tgt, right=of srcrows] (k562rows) {K562 rows: 1,497\\projected, never fitted};
+\node[src, below=11mm of pca] (models) {Eight predictors\\fitted on source rows};
+\node[src, left=of models] (select) {Source swap validation\\A549$\rightarrow$MCF7, MCF7$\rightarrow$A549};
+\node[tgt] (eval) at (k562rows |- models) {Evaluation on 751 K562 conditions\\metrics, error slices, bootstrap};
+\node[neutral, below=7mm of eval] (out) {Outputs: tables, figures,\\model files, report};
+\draw[arr] (raw)--(h24); \draw[arr] (h24)--(pb); \draw[arr] (pb)--(delta);
+\draw[arr] (delta.south) -- ++(0,-5mm) -| (genes.north);
+\draw[arr] (genes)--(pca); \draw[arr] (pca)--(srcrows); \draw[arr] (pca.north) -- ++(0,6mm) -| (k562rows.north);
+\draw[arr] (srcrows.south) -- ++(0,-5mm) -| (models.north east);
+\draw[arr] (select)--(models);
+\draw[arr] (models.east) -- (eval.west);
+\draw[arr] (k562rows)--(eval);
+\draw[arr] (eval)--(out);
+\end{tikzpicture}}
+\caption{End-to-end workflow. Blue: source-only stages. Orange: stages that use the unseen K562 data. Grey: shared preparation steps and outputs.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Response construction}
+Cells that share a cell line, drug, dose and replicate are summed into one \emph{pseudobulk} profile. This turns hundreds of thousands of noisy single cells into a few thousand stable profiles. For each condition, gene counts are divided by the condition total, scaled to counts per million (CPM) and transformed with $\log(1+x)$. Each treated condition is then paired with the vehicle profile of the same cell line and replicate:
+\begin{equation}
+\Delta_{g} = \log\!\left(1+\mathrm{CPM}^{\text{treated}}_{g}\right) - \log\!\left(1+\mathrm{CPM}^{\text{vehicle}}_{g}\right).
+\end{equation}
+Subtracting after the log makes this a control-adjusted log-expression response, not an exact log fold-change. Positive values mean a gene is higher than in the matched control.
+
+\subsection{Gene selection and the leakage rule}
+The gene space is reduced in three explicit stages. Each uses A549 and MCF7 only.
+\begin{enumerate}
+\item \textbf{Prevalence.} Keep genes expressed in at least 1\% of source cells: 110,983 $\rightarrow$ 12,947 genes. These genes still carry a median 98.6\% of each condition's counts (minimum 91.9\%).
+\item \textbf{Reproducibility.} Keep genes expressed in at least 5\% of source cells whose response correlates between replicates at $r\ge0.20$: 12,947 $\rightarrow$ 3,033 candidates.
+\item \textbf{Response variance.} Rank the candidates by the variance of $\Delta$ across source conditions and keep the top 2,000.
+\end{enumerate}
+This is a custom procedure, so the 2,000 genes are called response-variable genes, not highly variable genes in the usual single-cell sense. \emph{Rule:} anything that adapts to the data distribution was fitted on A549 and MCF7 only. K562 never influenced the filters, the ranking or the PCA.
+
+\subsection{PCA representation}
+PCA was fitted on the 2,984 source conditions $\times$ 2,000 genes, then K562 was projected with the fitted transform. The model target is the vector of the first 20 component scores. Twenty components compress 2,000 genes by a factor of 100 and keep \CumVarTwenty\% of source variance; the first two keep \CumVarTwo\%. Going to 50 or 100 components adds variance slowly (\CumVarFifty\% and \CumVarHundred\%), so 20 is a compression trade-off and not a claim that 20 components hold all of the biology.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_pca_reconstruction.png}
+\caption{Left: cumulative variance explained by PCA on A549 + MCF7. Right: how well the 20-dimensional space reconstructs response profiles. Held-out source drugs (37 of 188 drugs withheld from a second PCA fit) are reconstructed far better than unseen K562.}
+\label{fig:pca}
+\end{figure}
+
+At 20 components, held-out source-drug conditions reach reconstruction $R^2=0.361$ whereas K562 reaches $0.113$ (Figure~\ref{fig:pca}). Ordinary treatment variation inside the source lines is easier to represent than the change of cell type. The held-out-drug comparison is only a diagnostic, because the 2,000-gene selection saw all source conditions.
+
+\subsection{Models}
+Eight predictors are compared. Treatment-only models use the drug and the dose. The Morgan models add a molecular fingerprint, so that chemically similar drugs get similar inputs. None of the models receives a feature that describes K562.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.3cm}>{\raggedright\arraybackslash}p{4.7cm}>{\raggedright\arraybackslash}p{6.4cm}@{}}
+\toprule
+Predictor & Input & Idea \\
+\midrule
+Global Mean & none & The mean source response for every K562 row. A useful model must beat it. \\
+Source Drug-Dose Mean & drug, dose & The mean of A549 and MCF7 for the same drug and dose. \\
+Ridge & one-hot drug, $\log_{10}$ dose & Linear regression with an L2 penalty. \\
+Drug-Dose Ridge & one-hot (drug, dose) pair & Ridge with a separate effect for each of the 752 pairs. \\
+Random Forest & one-hot drug, $\log_{10}$ dose & Ensemble of decision trees. \\
+Extra Trees & one-hot drug, $\log_{10}$ dose & Tree ensemble with extra randomness. \\
+Morgan Ridge & 2,048-bit fingerprint, $\log_{10}$ dose & Ridge on chemical structure. \\
+Morgan MLP & 2,048-bit fingerprint, $\log_{10}$ dose & Small neural network on chemical structure. \\
+\bottomrule
+\end{tabular}
+\caption{The eight predictors. All predict the 20 PC scores at once.}
+\end{table}
+
+\textbf{Chemical features.} Structures for all 188 compounds were retrieved from PubChem \cite{pubchem}, checked with RDKit, and converted to radius-2 Morgan fingerprints of 2,048 bits \cite{morgan1965,rogers2010}. Stereochemistry mattered: before the stereo-aware structures were used, ruxolitinib and its S-form shared one structure. After the correction, 188 of 188 structures were valid and 188 were unique. The Morgan input has 2,049 values (2,048 bits plus $\log_{10}$ dose).
+
+\textbf{Neural network.} Figure~\ref{fig:arch} shows the Morgan MLP. It has two hidden layers (128 and 64 units), ReLU activations, dropout of 0.2, and 271,956 parameters. It is trained on standardized targets (the stored training mean and standard deviation), and its outputs are scaled back. A separate network with a learned drug embedding (8 or 16 dimensions) was also tried, but it was screened out by source-only validation (Table~\ref{tab:selection}) and never scored on K562.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\node[font=\footnotesize\bfseries, anchor=west] at (0,3.7) {(a) Treatment-only models};
+\node[neutral, text width=3.3cm] (a1) at (1.9,2.5) {Drug one-hot (188)\\$+$ $\log_{10}$ dose};
+\node[neutral, text width=3.3cm] (a2) at (7.2,2.5) {Ridge, Random Forest,\\Extra Trees};
+\node[neutral, text width=2.6cm] (a3) at (12.6,2.5) {20 PC scores};
+\draw[arr] (a1)--(a2); \draw[arr] (a2)--(a3);
+\node[neutral, text width=3.3cm] (b1) at (1.9,0.9) {(Drug, dose) one-hot\\(752 pairs)};
+\node[neutral, text width=3.3cm] (b2) at (7.2,0.9) {Drug-Dose Ridge};
+\node[neutral, text width=2.6cm] (b3) at (12.6,0.9) {20 PC scores};
+\draw[arr] (b1)--(b2); \draw[arr] (b2)--(b3);
+\node[font=\footnotesize\bfseries, anchor=west] at (0,-0.3) {(b) Morgan MLP (Morgan Ridge uses the same inputs with one linear layer, $\alpha=100$)};
+\node[neutral, text width=2.4cm, minimum height=14mm] (m0) at (1.45,-1.9) {Input 2,049\\2,048 bits\\$+$ $\log_{10}$ dose};
+\node[neutral, text width=2.4cm, minimum height=14mm] (m1) at (4.55,-1.9) {Linear 128\\ReLU\\Dropout 0.2};
+\node[neutral, text width=2.4cm, minimum height=14mm] (m2) at (7.65,-1.9) {Linear 64\\ReLU\\Dropout 0.2};
+\node[neutral, text width=2.4cm, minimum height=14mm] (m3) at (10.75,-1.9) {Linear 20\\(standardized\\outputs)};
+\node[neutral, text width=2.4cm, minimum height=14mm] (m4) at (13.85,-1.9) {$\times$ std $+$ mean\\20 PC scores};
+\draw[arr] (m0)--(m1); \draw[arr] (m1)--(m2); \draw[arr] (m2)--(m3); \draw[arr] (m3)--(m4);
+\end{tikzpicture}
+\caption{Model inputs and the Morgan MLP architecture (271,956 parameters).}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Model selection without K562}
+Every setting was chosen with a source-swap validation: train on A549 and validate on MCF7, then train on MCF7 and validate on A549, and average the two RMSE values. The chosen setting is refitted on all 2,984 source rows. K562 was not used to tune, select, or stop any model.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\node[src, text width=2.8cm] (s1) at (1.55,0.9) {Fit on A549\\validate on MCF7};
+\node[src, text width=2.8cm] (s2) at (1.55,-0.9) {Fit on MCF7\\validate on A549};
+\node[src, text width=2.6cm] (avg) at (5.9,0) {Average the two RMSE values;\\choose the setting};
+\node[src, text width=2.6cm] (fit) at (9.7,0) {Refit on all\\2,984 source rows};
+\node[tgt, text width=2.6cm] (test) at (13.9,0) {Score once on\\unseen K562};
+\draw[arr] (s1.east) -- (avg.north west); \draw[arr] (s2.east) -- (avg.south west);
+\draw[arr] (avg)--(fit);
+\draw[arr] (fit)--(test);
+\draw[dashed, thick, gray] (11.85,-1.6) -- (11.85,1.5);
+\node[lbl, text width=3.4cm] at (11.85,2.1) {K562 never crosses this line into a learned step};
+\end{tikzpicture}
+\caption{Selection protocol. Only source information is used to the left of the dashed line.}
+\label{fig:protocol}
+\end{figure}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.7cm}>{\raggedright\arraybackslash}p{5.6cm}>{\raggedright\arraybackslash}p{3.7cm}r@{}}
+\toprule
+Model & Settings searched & Selected & Validation RMSE \\
+\midrule
+Ridge & $\alpha$: 0.01 to 1000 (six values) & $\alpha=10$ & 4.0548 \\
+Drug-Dose Ridge & same $\alpha$ values & $\alpha=1$ & 3.9134 \\
+Random Forest & (trees, depth): (200,10), (200,20), (300,none) & 200, 20 & 3.9980 \\
+Extra Trees & (trees, depth): (300,10), (300,20), (500,none) & 300, 10 & 4.1293 \\
+Morgan Ridge & $\alpha$ & $\alpha=100$ & 4.0646 \\
+Morgan MLP & hidden size, dropout, learning rate, weight decay, epochs & 128, 0.2, $3\!\times\!10^{-4}$, $10^{-3}$, 46 epochs & 4.1423 \\
+Embedding MLP & 8 or 16 embedding dimensions & screened out & 4.2197 \\
+\bottomrule
+\end{tabular}
+\caption{Source-swap validation results (mean RMSE over the two directions). The embedding network was not evaluated on K562.}
+\label{tab:selection}
+\end{table}
+
+\subsection{Evaluation protocol}
+All scores use the 751 replicate-averaged K562 conditions (1,497 raw rows are also reported). With $y_{ij}$ the measured and $\hat y_{ij}$ the predicted score of condition $i$ on component $j$, $N=751\times20$ values:
+\begin{align}
+\mathrm{RMSE} &= \sqrt{\tfrac{1}{N}\textstyle\sum_{ij}(y_{ij}-\hat y_{ij})^2}, \qquad
+\mathrm{MAE} = \tfrac{1}{N}\textstyle\sum_{ij}|y_{ij}-\hat y_{ij}|, \\
+R^2_{\text{pooled}} &= 1-\frac{\sum_{ij}(y_{ij}-\hat y_{ij})^2}{\sum_{ij}(y_{ij}-\bar y)^2}, \qquad
+\bar y=\tfrac{1}{N}\textstyle\sum_{ij}y_{ij}.
+\end{align}
+Pooled Pearson $r$ correlates all $N$ values together. The mean per-component $R^2$ averages the 20 separate component $R^2$ values; it differs from the pooled $R^2$ because the pooled version is dominated by the high-variance components (and it is not scikit-learn's default multi-output score). Error is also split by dose, by the strength of the observed response, by drug and by component.
+
+\textbf{Uncertainty.} A paired drug-cluster bootstrap resamples the 188 drugs with replacement (2,000 times, seed 42), keeps all four doses of each sampled drug, and scores all models on the same resample \cite{efron1979}. The intervals describe sensitivity to which drugs are sampled within K562. They do not describe uncertainty across other cell lines or across training runs.
+
+\section{Implementation and Workflow}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}p{0.45cm}p{6.3cm}p{4.2cm}p{3.6cm}@{}}
+\toprule
+ & Step & Code & Main outputs \\
+\midrule
+1 & Stream the 2.9 GB matrix twice in 5,000,000-row chunks; filter cells; build pseudobulk; subtract vehicle; select genes; fit PCA & \raggedright\texttt{01\_feature\_reduction .ipynb} & \raggedright 20-PC train and K562 arrays, condition tables \tabularnewline
+2 & Fit and select the treatment-only models by source swap & \raggedright\texttt{02\_baseline\_models .ipynb} & \raggedright frozen K562 predictions \tabularnewline
+3 & Build chemical fingerprints; fit Morgan Ridge and Morgan MLP & \raggedright advanced-models notebook (see README) & \raggedright Morgan model files, fingerprints \tabularnewline
+4 & Refit simple models, evaluate all eight, error analysis, bootstrap, figures & \raggedright\texttt{F26-14.ipynb} & \raggedright tables, figures, \texttt{models/} \tabularnewline
+5 & Use a saved model on one drug and dose; verify all models & \raggedright\texttt{scripts/predict.py} & \raggedright PC-score predictions \tabularnewline
+\bottomrule
+\end{tabular}
+\caption{Implementation steps in order. Notebooks 1 and 2 are in \texttt{notebooks/earlier\_phases/}; notebook 4 is in \texttt{notebooks/}. The README gives the exact commands.}
+\end{table}
+
+\textbf{Memory-safe processing.} The count matrix is never loaded as a dense array. One pass counts, per gene, how many source cells express it. A second pass sums counts into the 4,487 conditions. The two passes took 5.3 and 5.9 minutes. Intermediate arrays were saved after each expensive pass so a kernel restart does not repeat it.
+
+\textbf{Environment.} Feature reduction ran on an Intel Core i7-9750H laptop with 31.8~GB RAM, Python 3.14.0, NumPy 2.5.3, pandas 3.0.6, SciPy 1.18.1, scikit-learn 1.9.1 and Scanpy 1.12.4, in a \texttt{uv}-managed virtual environment. The final analysis notebook was re-executed from a clean kernel on a second machine (Python 3.13, NumPy 2.5.3, pandas 3.0.5, scikit-learn 1.9.1, matplotlib 3.11.2). Every reported number was reproduced.
+
+\textbf{Reproducibility controls.} The models use scikit-learn \cite{sklearn}. Random seed 42 everywhere. The notebook asserts that rows align with metadata, that K562 is absent from training, and that each model's score matches the value in this report to within 0.001. The four simple models were refitted from the chosen settings; the maximum absolute difference from the previously saved predictions is \RefitMaxDiff\ (exactly equal). The Morgan Ridge and Morgan MLP models, rebuilt from their saved files with the fingerprints, reproduce their saved K562 predictions to $4\times10^{-6}$ (\texttt{scripts/predict.py --verify}).
+
+\section{Results}
+
+\subsection{Main comparison on unseen K562}
+
+\begin{table}[h]
+\centering\scriptsize
+\TableResults
+\caption{K562 results on 751 replicate-averaged conditions, ordered by RMSE. Bold marks the best value in each column. The last column uses the 1,497 raw rows.}
+\label{tab:main}
+\end{table}
+
+Ridge has the lowest RMSE (\RidgeRMSE) and the highest pooled $R^2$ (\RidgeRp). The Morgan MLP has the lowest MAE (\MorganMLPMAE) and the second-lowest RMSE (\MorganMLPRMSE). Drug-Dose Ridge has the highest pooled correlation (\DrugDoseRidgePe), yet its pooled $R^2$ is almost zero (\DrugDoseRidgeRp). Only Ridge, the Morgan MLP and Drug-Dose Ridge beat the global mean on RMSE, and the margins are small (Ridge's, the largest, is \BootGMdiff). Averaging the two K562 replicates lowers every model's RMSE (for Ridge from \RidgeRMSEraw\ to \RidgeRMSE), so part of the raw error is measurement noise.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_model_comparison.png}
+\caption{RMSE of the eight predictors on 751 replicate-averaged K562 conditions.}
+\end{figure}
+
+\subsection{Error by dose and response strength}
+
+\begin{table}[h]
+\centering\small
+\TableDose\\[6pt]
+\TableQuartile
+\caption{RMSE by dose (top, number of conditions in brackets) and by the strength of the observed response, measured as the 20-component norm (bottom). Bold marks the lowest RMSE in each row. The strength groups use K562 outcomes, so they describe errors after the fact and cannot be used to pick a model in advance.}
+\label{tab:slices}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{figures/fig2_error_by_dose_and_strength.png}
+\caption{K562 RMSE by dose (left) and by observed response strength (right).}
+\end{figure}
+
+No model wins everywhere. The global mean is best at 10~nM, the Morgan MLP at 100~nM, and Ridge at 1,000 and 10,000~nM. For the three weaker response groups the global mean is best; in the strongest group Ridge (3.2686) and the Morgan MLP (3.5317) clearly beat it (3.9140). Absolute error is highest at 10,000~nM, but response variability also grows with dose, so higher RMSE alone does not show lower relative skill.
+
+\subsection{Error by response component}
+Ridge has a positive $R^2$ on only \RidgePosPC\ of the 20 components: PC1 (\RidgePCone) and PC2 (\RidgePCtwo). The Morgan MLP is positive on \MLPPosPC\ components (PC1 \MLPPCone, PC2 \MLPPCtwo, PC18 \MLPPCeighteen). The other components have negative $R^2$ (Figure~\ref{fig:components}). The positive pooled $R^2$ therefore reflects transfer along a few dominant directions, not accurate prediction of the whole 20-dimensional response.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{figures/fig3_per_pc_bootstrap_correlation.png}
+\caption{Left: per-component $R^2$ of Ridge and the Morgan MLP. Middle: paired bootstrap intervals for the RMSE difference against Ridge. Right: pooled correlation against pooled $R^2$ for all eight predictors.}
+\label{fig:components}
+\end{figure}
+
+\subsection{Statistical stability}
+
+\begin{table}[h]
+\centering\small
+\TableBoot
+\caption{Paired drug-cluster bootstrap (2,000 resamples of 188 drugs). A positive difference means the competitor has more error than Ridge.}
+\end{table}
+
+Ridge's lead over Drug-Dose Ridge and over the global mean excludes zero. Its lead over the Morgan MLP does not (difference \BootMLPdiff, interval [\BootMLPlo, \BootMLPhi]). Ridge is the observed leader, but this study does not establish that it is better than the fingerprint network.
+
+\subsection{Robustness}
+
+\begin{table}[h]
+\centering\small
+\TableReplicate\\[6pt]
+\TableRobust
+\caption{Top: dropping the five conditions that have only one retained replicate. Bottom: spread of RMSE across the 188 drugs.}
+\end{table}
+
+Dropping the five single-replicate conditions lowers every model's RMSE slightly and does not change the ranking. Ridge's drug-level RMSE ranges from \BestDrugRMSE\ (\BestDrug) to \WorstDrugRMSE\ (\WorstDrug). The Morgan MLP has the lower median drug error (\MLPMedDrug\ against \RidgeMedDrug) but a worse tail (maximum \MLPMaxDrug\ against \RidgeMaxDrug).
+
+\begin{table}[h]
+\centering\small
+\TableDrugs
+\caption{Ridge: the five lowest-error and five highest-error drugs (RMSE over four doses).}
+\end{table}
+
+\FloatBarrier
+\section{Error Analysis and Key Insights}
+
+\begin{enumerate}[leftmargin=*, label=\textbf{\arabic*.}]
+\item \textbf{Transfer is real but narrow.} The positive skill sits in PC1 and PC2, which together explain \CumVarTwo\% of source variance. Most other components are predicted worse than their own mean. These leading directions may reflect broad programs shared between cell lines; the study does not test that biologically.
+
+\item \textbf{Less committed predictions win under this shift.} Random Forest, Extra Trees, the fingerprint Ridge and the source drug-dose mean are all worse than the global mean on RMSE. The tree models and Drug-Dose Ridge make widely spread predictions (standard deviation of the predictions: Random Forest \RandomForestStd, Extra Trees \ExtraTreesStd, Drug-Dose Ridge \DrugDoseRidgeStd, against \TruthStd\ for the measured values), but that spread does not match the measurements. Ridge's penalty shrinks its predictions (\RidgeStd), and the Morgan MLP shrinks them most (\MorganMLPStd). When the target cell line is noisy and absent from training, a model that commits less to its own pattern loses less.
+
+\item \textbf{Source validation did not predict target performance.} Drug-Dose Ridge had the best source-swap RMSE (3.9134), yet Ridge was best on K562. For the six learned models the rank correlation between the validation order and the K562 order is $\rho=\SpearmanRho$ (Spearman, $n=6$, indicative only). Selecting models by source validation gives no guarantee about an unseen cell line.
+
+\item \textbf{Metrics tell different stories.} The Morgan MLP wins on MAE and on the median drug, but loses on RMSE and on the worst drugs: it is better on typical conditions and more exposed to rare large misses. It has a lower condition RMSE than Ridge in \MLPbetterN\ of the 751 conditions, almost exactly half. The highest correlation does not coincide with the best RMSE or $R^2$.
+
+\item \textbf{Drug-level behaviour is heterogeneous.} Histone-deacetylase inhibitors have the highest Ridge correlations (\TopCorrDrugs; up to \TopCorrOne), yet their RMSE is still about 2.8 to 3.0, so a matching pattern does not mean a small error. The fingerprint network predicts YM155 much better than Ridge at 10 and 100~nM (RMSE difference \YMgapTen\ and \YMgapHundred), whereas Ridge is better for Quisinostat at 10,000~nM (\QuisGapTenK). Each drug is judged from four doses and 20 components, so these are examples, not mechanisms.
+
+\item \textbf{Error grows with response strength.} Condition error rises with the size of the observed response (Figure~\ref{fig:magnitude}). Learned models gain over the global mean only for the strongest responses.
+
+\item \textbf{The target is noisy.} Replicate agreement is $r=0.079$ in K562, against $0.247$ in A549 and $0.536$ in MCF7. If two measurements of the same K562 condition barely agree, every model has a low ceiling. This is the main reason for caution when comparing small RMSE differences.
+\end{enumerate}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.62\textwidth]{figures/fig4_error_vs_response_magnitude.png}
+\caption{Condition-level RMSE against observed response magnitude for Ridge and the Morgan MLP.}
+\label{fig:magnitude}
+\end{figure}
+
+\textbf{Why transfer is limited (an interpretation).} A simple way to think about it is $y(t)=g(t)+h_{\text{K562}}(t)+\varepsilon$, where $g$ is a response shared between cell lines, $h_{\text{K562}}$ is a K562-specific part and $\varepsilon$ is noise. Every model here receives only treatment information, so it can at best learn $g$; it has no input that describes how K562 modifies a response. This decomposition is not estimated from the data. It is offered because it fits the results: partial transfer, shrinkage helping, and flexibility not helping.
+
+\textbf{Bias and fairness scope.} The data have no patient or demographic attributes, so demographic fairness measures do not apply. The relevant robustness checks are errors across compounds, doses, response strengths and replicate completeness (above). A fairness-style comparison across cell types would need several independently held-out cell lines, which this study does not have.
+
+\section{Challenges Faced}
+
+\begin{itemize}[leftmargin=*]
+\item \textbf{Data size and memory.} The count matrix is about one billion non-zero entries. Loading it densely was not an option, so it was streamed in 5,000,000-row chunks over two passes (about 11 minutes in total), and intermediate arrays were saved so a crash would not repeat the work.
+\item \textbf{Environment setup.} The project ran on very recent releases (Python 3.14, NumPy 2.5, pandas 3.0, scikit-learn 1.9), so installation and package behaviour differed from older tutorials. A \texttt{uv}-managed virtual environment fixed versions, and the saved models depend on the scikit-learn version, which is recorded in \texttt{requirements.txt}.
+\item \textbf{Leakage control.} Every adaptive step had to be limited to the source lines: gene filters, variance ranking and PCA. The PCA was fitted on both source lines before the A549/MCF7 swaps, so the swaps are not fully independent validations. This is disclosed as a limitation, not hidden.
+\item \textbf{Experimental confounding.} The 72-hour A549 cells and the unannotated cells would have mixed time or missing labels with cell type, so they were removed before any modelling.
+\item \textbf{Chemical features.} Ruxolitinib and S-ruxolitinib initially shared one structure. Using the stereo-aware (isomeric) structures fixed this and gave 188 unique fingerprints.
+\item \textbf{Training the neural network.} Convergence was controlled using source data only: hidden size, dropout, learning rate, weight decay and the number of epochs (46) were chosen on the source swap. The targets are standardized, which puts the 20 outputs on one scale. The learned-embedding variant did not validate better and was dropped before touching K562.
+\item \textbf{Metric pitfalls.} Pooled $R^2$ and mean per-component $R^2$ disagree strongly (for Ridge \RidgePosPC\ components are positive but the mean is \RidgeRu), and RMSE, MAE and correlation rank the models differently. All are reported and defined explicitly.
+\item \textbf{Noisy target and test reuse.} K562 replicates agree weakly. Also, once K562 results had been seen, choosing a further model because of them would no longer be a fair test, so no later change was tuned on K562.
+\item \textbf{Notebook housekeeping.} An earlier evaluation notebook contained a machine-specific absolute path and cells that depended on hidden state. The final notebook finds the project folder automatically, runs top to bottom from a clean kernel, and checks its own results.
+\end{itemize}
+
+\section{Limitations}
+\begin{enumerate}[leftmargin=*]
+\item Only one cell line (K562) is held out. No claim is made about other cell types, tissues or patients.
+\item The target is 20 components that keep \CumVarTwenty\% of source variance; gene-level detail is lost, and the study does not show recovery of whole expression profiles.
+\item Pseudobulk averaging hides cell-to-cell variation.
+\item The PCA basis was fitted on both source lines, so the source-swap validation is not end-to-end clean.
+\item Response-strength groups are defined from observed K562 values and are descriptive only.
+\item Fingerprints describe drug structure, not K562 biology.
+\item Bootstrap intervals reflect drug sampling within K562, not other cell lines or other training runs.
+\item This is a transcriptional study in cell lines. It makes no causal, mechanistic or clinical claim.
+\end{enumerate}
+
+\section{Conclusion and Future Work}
+Drug-response patterns learned from A549 and MCF7 transfer to K562 only partially and unevenly. Ridge regression achieves the lowest RMSE (\RidgeRMSE), but its gain over the global mean is modest, it is concentrated in two components, and it is not separable from a fingerprint neural network under a drug-cluster bootstrap. More flexible models and chemical fingerprints did not close the gap when the model had no description of the target cell.
+
+Future work should (i) rotate the held-out cell line, refitting gene selection and PCA inside each training fold, (ii) add cell-context inputs such as the vehicle-control profile, (iii) learn calibration or shrinkage from the source swap, and (iv) weight the loss toward the components that transfer.
+
+\section{Reproducing the Results}
+\label{sec:reproduce}
+The submission folder contains everything needed to rebuild the tables and figures in this report. The README has the full instructions; the short version is below.
+
+\begin{enumerate}[leftmargin=*]
+\item \textbf{Environment.} Install Python 3.12 or newer, create a virtual environment and run \texttt{pip install -r requirements.txt}.
+\item \textbf{Run the analysis.} Open \texttt{notebooks/F26-14.ipynb}, choose Restart Kernel then Run All (about one minute). Or run \texttt{python scripts/reproduce.py}, which executes the notebook and compares the eight RMSE values with this report.
+\item \textbf{Check the saved models.} \texttt{python scripts/predict.py --verify} re-predicts all 1,497 K562 rows with each saved model and compares them with the stored predictions (all differences below $10^{-5}$).
+\item \textbf{Use a model.} \texttt{python scripts/predict.py --drug "Trametinib" --dose 1000 --model ridge --compare} prints the predicted 20 PC scores for one drug and dose next to the measured K562 response.
+\end{enumerate}
+
+The notebook reads only from \texttt{data/processed/}; it never changes those files. It writes new files into \texttt{models/}, \texttt{results/tables/} and \texttt{results/figures/}. The raw GEO matrix is needed only to rerun the feature-reduction notebook (download from GEO GSM4150378); the processed arrays that result from it are included.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Check & Expected value & Where \\
+\midrule
+Ridge RMSE (751 conditions) & \RidgeRMSE & notebook table, Section 6 \\
+Morgan MLP RMSE & \MorganMLPRMSE & notebook table, Section 6 \\
+Global Mean RMSE & \GlobalMeanRMSE & notebook table, Section 6 \\
+Ridge per-component $R^2$ positive & \RidgePosPC\ of 20 & notebook, Section 7 \\
+Bootstrap, Morgan MLP $-$ Ridge & [\BootMLPlo, \BootMLPhi] & notebook, Section 8 \\
+Variance explained by 20 PCs & \CumVarTwenty\% & notebook, Section 10 \\
+\bottomrule
+\end{tabular}
+\caption{Headline values to check after a re-run.}
+\end{table}
+
+\FloatBarrier
+\appendix
+\section{Submission Contents}
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{6.2cm}>{\raggedright\arraybackslash}p{9.0cm}@{}}
+\toprule
+Path & Content \\
+\midrule
+\texttt{README.md} & Setup, usage, structure \\
+\texttt{F26-14.pdf}, \texttt{report/F26-14.tex} & This report and its LaTeX source \\
+\texttt{notebooks/F26-14.ipynb} & Final analysis notebook, executed \\
+\texttt{notebooks/earlier\_phases/} & Feature-reduction and baseline notebooks \\
+\texttt{scripts/predict.py} & Predict with any saved model; verify all models \\
+\texttt{scripts/reproduce.py} & Clean re-run and number check \\
+\texttt{scripts/export\_mlp\_weights.py} & Convert the \texttt{.pt} checkpoint to NumPy weights \\
+\texttt{models/} & Six model files plus the NumPy MLP weights (Appendix B) \\
+\texttt{data/processed/} & Processed arrays, metadata, fingerprints, saved predictions \\
+\texttt{results/tables, results/figures} & All generated tables and figures \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Model Files}
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{5.6cm}>{\raggedright\arraybackslash}p{2.9cm}>{\raggedright\arraybackslash}p{6.7cm}@{}}
+\toprule
+File & Library & Input $\rightarrow$ output \\
+\midrule
+\texttt{ridge\_model.joblib} & scikit-learn pipeline & (drug name, $\log_{10}$ dose) $\rightarrow$ 20 PC scores \\
+\texttt{drug\_dose\_ridge\_model.joblib} & scikit-learn pipeline & ``drug $|$ dose'' text key $\rightarrow$ 20 PC scores \\
+\texttt{random\_forest\_model.joblib} & scikit-learn pipeline & (drug name, $\log_{10}$ dose) $\rightarrow$ 20 PC scores \\
+\texttt{extra\_trees\_model.joblib} & scikit-learn pipeline & (drug name, $\log_{10}$ dose) $\rightarrow$ 20 PC scores \\
+\texttt{morgan\_ridge\_model.joblib} & scikit-learn Ridge & 2,049 values $\rightarrow$ 20 PC scores \\
+\texttt{morgan\_mlp\_model.pt} & PyTorch checkpoint & 2,049 values $\rightarrow$ standardized outputs; multiply by stored std and add mean \\
+\texttt{morgan\_mlp\_weights.npz} & NumPy & The same MLP weights, usable without PyTorch \\
+\bottomrule
+\end{tabular}
+\caption{Saved models. The joblib files were written with scikit-learn 1.9.1; load them with the same major version.}
+\end{table}
+
+\begin{thebibliography}{99}\small
+\bibitem{srivatsan2020} Srivatsan, S.\,R., McFaline-Figueroa, J.\,L., Ramani, V., et al. Massively multiplex chemical transcriptomics at single-cell resolution. \emph{Science} 367(6473):45--51, 2020. doi:10.1126/science.aax6234.
+\bibitem{geo} NCBI Gene Expression Omnibus. GSM4150378: sciPlex3\_A549\_MCF7\_K562\_screen. \url{https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSM4150378}.
+\bibitem{bendavid2010} Ben-David, S., Blitzer, J., Crammer, K., Kulesza, A., Pereira, F., Vaughan, J.\,W. A theory of learning from different domains. \emph{Machine Learning} 79:151--175, 2010.
+\bibitem{pubchem} Kim, S., Chen, J., Cheng, T., et al. PubChem 2023 update. \emph{Nucleic Acids Research} 51(D1):D1373--D1380, 2023.
+\bibitem{morgan1965} Morgan, H.\,L. The generation of a unique machine description for chemical structures. \emph{Journal of Chemical Documentation} 5(2):107--113, 1965.
+\bibitem{rogers2010} Rogers, D., Hahn, M. Extended-connectivity fingerprints. \emph{Journal of Chemical Information and Modeling} 50(5):742--754, 2010.
+\bibitem{efron1979} Efron, B. Bootstrap methods: another look at the jackknife. \emph{Annals of Statistics} 7(1):1--26, 1979.
+\bibitem{sklearn} Pedregosa, F., et al. Scikit-learn: machine learning in Python. \emph{Journal of Machine Learning Research} 12:2825--2830, 2011.
+\end{thebibliography}
+
+\end{document}

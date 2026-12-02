@@ -1,0 +1,17 @@
+{
+  "group": "F26-14",
+  "test_cell_line": "K562",
+  "train_cell_lines": [
+    "A549",
+    "MCF7"
+  ],
+  "n_train_rows": 2984,
+  "n_k562_rows": 1497,
+  "n_k562_conditions": 751,
+  "n_pcs": 20,
+  "bootstrap_draws": 2000,
+  "seed": 42,
+  "sklearn_version": "1.9.1",
+  "best_model_by_RMSE": "Ridge",
+  "best_RMSE": 2.3564535426100623
+}

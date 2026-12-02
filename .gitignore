@@ -1,0 +1,25 @@
+# Local Claude Code settings
+.claude/
+
+# Raw GEO data (2.9 GB, download separately)
+data/raw/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+~$*
+*.log
+
+# Secrets / local env
+.env
+.env.*

@@ -29,7 +29,7 @@ Question: if a model learns drug responses in A549 and MCF7, does it work on K56
 | Extra Trees | 2.6564 |
 | Source Drug-Dose Mean | 2.9350 |
 
-Ridge is best, but the gain over the global mean is modest. Ridge is positive on only 2 of the 20 components (PC1 and PC2). The paired drug-cluster bootstrap cannot separate Ridge from the Morgan MLP (difference +0.0328, 95% interval [-0.0245, 0.0934]). The full discussion is in `F26-14.pdf`.
+Ridge is best, but the gain over the global mean is modest. Ridge is positive on only 2 of the 20 components (PC1 and PC2). The paired drug-cluster bootstrap cannot separate Ridge from the Morgan MLP (difference +0.0328, 95% interval [-0.0245, 0.0934]). The full discussion is in `F26-14.pdf`. Intended use, evaluation, limitations and caveats are in [`MODEL_CARD.md`](MODEL_CARD.md).
 
 ## Folder layout
 
